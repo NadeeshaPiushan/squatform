@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SquatForm AI — Real-Time Posture Analyzer</title>
+
+  <!-- Google Fonts: Rajdhani (display) + DM Sans (body) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+
+  <!-- MediaPipe Pose CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* ─── CSS Custom Properties ─────────────────────────────── */
+    :root {
+      --bg:           #080c10;
+      --surface:      #0e1318;
+      --surface2:     #141b22;
+      --border:       #1e2d3d;
+      --accent:       #00e5ff;
+      --accent-dim:   #0097a7;
+      --good:         #00e676;
+      --warn:         #ffea00;
+      --bad:          #ff1744;
+      --text:         #cfd8e3;
+      --text-muted:   #5a7080;
+      --font-display: 'Rajdhani', sans-serif;
+      --font-body:    'DM Sans', sans-serif;
+      --radius:       10px;
+    }
+
+    /* ─── Reset & Base ──────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* ─── Scanline texture overlay ──────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.07) 2px,
+        rgba(0,0,0,0.07) 4px
+      );
+      pointer-events: none;
+      z-index: 9998;
+    }
+
+    /* ─── Header ────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8,12,16,0.95);
+      backdrop-filter: blur(8px);
+      position: sticky; top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #fff;
+    }
+    .brand-tag {
+      font-size: 0.65rem;
+      font-weight: 500;
+      color: var(--accent);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      border: 1px solid var(--accent-dim);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.75rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.4s, box-shadow 0.4s;
+    }
+    .status-dot.live {
+      background: var(--good);
+      box-shadow: 0 0 8px var(--good);
+      animation: pulse-dot 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse-dot {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.5; }
+    }
+
+    /* ─── Main Layout ───────────────────────────────────────── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 20px;
+      padding: 20px 28px;
+      max-width: 1200px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ─── Video Column ──────────────────────────────────────── */
+    .video-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .video-wrapper {
+      position: relative;
+      width: 100%;
+      background: #000;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      aspect-ratio: 4/3;
+    }
+
+    #video {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* mirror effect */
+      opacity: 0;
+    }
+
+    #canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      transform: scaleX(-1);
+    }
+
+    /* Red flash overlay */
+    #flash-overlay {
+      position: absolute; inset: 0;
+      background: rgba(255, 23, 68, 0.18);
+      border: 2px solid var(--bad);
+      border-radius: var(--radius);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      z-index: 10;
+    }
+    #flash-overlay.active { opacity: 1; }
+
+    /* Feedback badge pinned inside video */
+    #feedback-badge {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 9px 24px;
+      border-radius: 40px;
+      font-family: var(--font-display);
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      transition: background 0.3s, color 0.3s, border-color 0.3s;
+      border: 2px solid transparent;
+    }
+    #feedback-badge.good  { background: rgba(0,230,118,0.15); color: var(--good); border-color: var(--good); }
+    #feedback-badge.warn  { background: rgba(255,234,0,0.12); color: var(--warn); border-color: var(--warn); }
+    #feedback-badge.bad   { background: rgba(255,23,68,0.15);  color: var(--bad);  border-color: var(--bad);  }
+    #feedback-badge.idle  { background: rgba(90,112,128,0.15); color: var(--text-muted); border-color: var(--border); }
+
+    /* Corner watermark grid lines */
+    .video-wrapper::after {
+      content: '';
+      position: absolute; inset: 0;
+      background:
+        linear-gradient(to right, rgba(0,229,255,0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0,229,255,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+    }
+
+    /* Start button overlay */
+    #start-overlay {
+      position: absolute; inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(8,12,16,0.88);
+      z-index: 30;
+      gap: 16px;
+      transition: opacity 0.5s;
+    }
+    #start-overlay.hidden { opacity: 0; pointer-events: none; }
+
+    .start-icon {
+      width: 64px; height: 64px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--accent);
+      font-size: 1.8rem;
+      animation: float 3s ease-in-out infinite;
+    }
+    @keyframes float {
+      0%,100% { transform: translateY(0); }
+      50%      { transform: translateY(-8px); }
+    }
+
+    #btn-start {
+      background: var(--accent);
+      color: #000;
+      border: none;
+      padding: 12px 36px;
+      border-radius: 40px;
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.15s;
+    }
+    #btn-start:hover { opacity: 0.85; transform: scale(1.03); }
+
+    .start-hint {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+    }
+
+    /* ─── Quick Stats Bar ───────────────────────────────────── */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--text-muted);
+    }
+    .stat-value {
+      font-family: var(--font-display);
+      font-size: 1.7rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1;
+    }
+    .stat-value.good { color: var(--good); }
+    .stat-value.warn { color: var(--warn); }
+    .stat-value.bad  { color: var(--bad);  }
+    .stat-sub {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+    }
+
+    /* ─── Right Panel ───────────────────────────────────────── */
+    .panel-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+
+    .panel-title {
+      font-family: var(--font-display);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent-dim);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* Angle gauges */
+    .gauge-row {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .gauge-item { }
+    .gauge-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 5px;
+    }
+    .gauge-name {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .gauge-num {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fff;
+      transition: color 0.3s;
+    }
+    .gauge-track {
+      width: 100%;
+      height: 5px;
+      background: var(--surface2);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .gauge-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.2s ease, background 0.3s;
+      background: var(--accent);
+    }
+
+    /* Rep counter */
+    .rep-display {
+      text-align: center;
+    }
+    .rep-big {
+      font-family: var(--font-display);
+      font-size: 4.5rem;
+      font-weight: 700;
+      line-height: 1;
+      color: #fff;
+      letter-spacing: -0.02em;
+      transition: transform 0.15s;
+    }
+    .rep-big.bump {
+      transform: scale(1.2);
+      color: var(--good);
+    }
+    .rep-sub {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      margin-top: 4px;
+    }
+    .rep-phase {
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .phase-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.3s;
+    }
+    .phase-dot.down { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+    .phase-dot.up   { background: var(--good);   box-shadow: 0 0 6px var(--good);   }
+
+    /* Checklist */
+    .check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .check-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      transition: color 0.3s;
+    }
+    .check-item.pass { color: var(--text); }
+    .check-icon {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border);
+      flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.55rem;
+      transition: background 0.3s, border-color 0.3s;
+    }
+    .check-item.pass   .check-icon { background: var(--good);   border-color: var(--good); }
+    .check-item.fail   .check-icon { background: var(--bad);    border-color: var(--bad);  }
+    .check-item.warn   .check-icon { background: var(--warn);   border-color: var(--warn); }
+
+    /* History sparkline */
+    #sparkline-canvas {
+      width: 100%;
+      height: 60px;
+      display: block;
+    }
+
+    /* Settings toggles */
+    .setting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+    .setting-row:last-child { border-bottom: none; }
+
+    .toggle {
+      position: relative;
+      width: 34px; height: 18px;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-slider {
+      position: absolute; inset: 0;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+    .toggle-slider::before {
+      content: '';
+      position: absolute;
+      width: 12px; height: 12px;
+      left: 2px; top: 2px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: 0.3s;
+    }
+    .toggle input:checked + .toggle-slider { background: var(--accent-dim); border-color: var(--accent); }
+    .toggle input:checked + .toggle-slider::before { transform: translateX(16px); background: var(--accent); }
+
+    /* Reset button */
+    #btn-reset {
+      width: 100%;
+      padding: 10px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text-muted);
+      font-family: var(--font-body);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    #btn-reset:hover { border-color: var(--accent-dim); color: var(--accent); }
+
+    /* ─── Responsive ────────────────────────────────────────── */
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; padding: 12px 14px; }
+      .panel-col { order: -1; flex-direction: row; flex-wrap: wrap; }
+      .panel-card { flex: 1 1 220px; }
+      .stats-bar { grid-template-columns: repeat(3,1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══ HEADER ═══════════════════════════════════════════════ -->
+<header>
+  <div class="brand">
+    <span class="brand-name">SquatForm</span>
+    <span class="brand-tag">AI</span>
+  </div>
+  <div class="status-pill">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">READY</span>
+  </div>
+</header>
+
+<!-- ═══ MAIN ══════════════════════════════════════════════════ -->
+<main>
+
+  <!-- Left: Video + Stats -->
+  <div class="video-col">
+
+    <!-- Video wrapper -->
+    <div class="video-wrapper">
+      <video id="video" playsinline muted></video>
+      <canvas id="canvas"></canvas>
+      <div id="flash-overlay"></div>
+      <div id="feedback-badge" class="idle">Waiting for pose…</div>
+
+      <!-- Start Screen -->
+      <div id="start-overlay">
+        <div class="start-icon">▶</div>
+        <button id="btn-start">Start Camera</button>
+        <div class="start-hint">Allow camera access when prompted</div>
+      </div>
+    </div>
+
+    <!-- Quick stats -->
+    <div class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-label">Knee Angle</div>
+        <div class="stat-value" id="stat-knee">—°</div>
+        <div class="stat-sub">hip → knee → ankle</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Back Angle</div>
+        <div class="stat-value" id="stat-back">—°</div>
+        <div class="stat-sub">vs vertical</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Confidence</div>
+        <div class="stat-value" id="stat-conf">—%</div>
+        <div class="stat-sub">avg landmark vis.</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Right: Panel column -->
+  <div class="panel-col">
+
+    <!-- Angle gauges -->
+    <div class="panel-card">
+      <div class="panel-title">Angles</div>
+      <div class="gauge-row">
+        <div class="gauge-item">
+          <div class="gauge-header">
+            <span class="gauge-name">Knee Angle</span>
+            <span class="gauge-num" id="g-knee">—°</span>
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" id="gf-knee" style="width:0%"></div></div>
+        </div>
+        <div class="gauge-item">
+          <div class="gauge-header">
+            <span class="gauge-name">Back Angle</span>
+            <span class="gauge-num" id="g-back">—°</span>
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" id="gf-back" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rep Counter -->
+    <div class="panel-card">
+      <div class="panel-title">Rep Counter</div>
+      <div class="rep-display">
+        <div class="rep-big" id="rep-count">0</div>
+        <div class="rep-sub">Squats</div>
+        <div class="rep-phase">
+          <div class="phase-dot" id="phase-down"></div>
+          <span id="phase-label">Waiting</span>
+          <div class="phase-dot" id="phase-up"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Form Checklist -->
+    <div class="panel-card">
+      <div class="panel-title">Form Check</div>
+      <div class="check-list">
+        <div class="check-item" id="chk-depth">
+          <div class="check-icon">✓</div>
+          <span>Adequate squat depth</span>
+        </div>
+        <div class="check-item" id="chk-back">
+          <div class="check-icon">✓</div>
+          <span>Back not too forward</span>
+        </div>
+        <div class="check-item" id="chk-pose">
+          <div class="check-icon">✓</div>
+          <span>Pose detected</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- History sparkline -->
+    <div class="panel-card">
+      <div class="panel-title">Knee Angle History</div>
+      <canvas id="sparkline-canvas" width="280" height="60"></canvas>
+    </div>
+
+    <!-- Settings -->
+    <div class="panel-card">
+      <div class="panel-title">Settings</div>
+      <div class="setting-row">
+        <span>Show Skeleton</span>
+        <label class="toggle"><input type="checkbox" id="tog-skeleton" checked><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Show Angles on Canvas</span>
+        <label class="toggle"><input type="checkbox" id="tog-labels" checked><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Mirror View</span>
+        <label class="toggle"><input type="checkbox" id="tog-mirror" checked><span class="toggle-slider"></span></label>
+      </div>
+      <br/>
+      <button id="btn-reset">Reset Session</button>
+    </div>
+
+  </div>
+</main>
+
+<!-- ═══ SCRIPT ════════════════════════════════════════════════ -->
+<script>
+/* ══════════════════════════════════════════════════════════════
+   SQUAT FORM ANALYZER — Core logic
+   ─────────────────────────────────────────────────────────────
+   Sections:
+   1. State
+   2. DOM refs
+   3. Angle Math helpers
+   4. Feedback evaluation
+   5. Rep counting
+   6. UI update helpers
+   7. Sparkline renderer
+   8. MediaPipe result handler
+   9. Start / reset
+   ══════════════════════════════════════════════════════════════ */
+
+// ── 1. State ─────────────────────────────────────────────────
+const state = {
+  running:    false,
+  kneeAngle:  null,
+  backAngle:  null,
+  confidence: null,
+  feedback:   'idle',   // 'good' | 'warn' | 'bad' | 'idle'
+  repCount:   0,
+  phase:      'up',     // 'up' | 'down' — for rep counting
+  phaseLabel: 'Waiting',
+  history:    [],       // array of knee angles for sparkline (max 80)
+
+  // Thresholds (easily adjustable)
+  thresholds: {
+    kneeDeepEnough: 120,  // °  — above this = not squatting deep enough
+    backTooForward: 40,   // °  — below this = leaning too far forward
+    repDownAt:      100,  // ° knee  — when we say user is "down"
+    repUpAt:        150,  // ° knee  — when we say user is "up"
+    minConfidence:  0.55, // below this, skip evaluation
+  }
+};
+
+// ── 2. DOM refs ──────────────────────────────────────────────
+const video         = document.getElementById('video');
+const canvas        = document.getElementById('canvas');
+const ctx           = canvas.getContext('2d');
+const flashOverlay  = document.getElementById('flash-overlay');
+const feedbackBadge = document.getElementById('feedback-badge');
+const startOverlay  = document.getElementById('start-overlay');
+const btnStart      = document.getElementById('btn-start');
+const btnReset      = document.getElementById('btn-reset');
+const statusDot     = document.getElementById('status-dot');
+const statusText    = document.getElementById('status-text');
+const sparkCanvas   = document.getElementById('sparkline-canvas');
+const sparkCtx      = sparkCanvas.getContext('2d');
+const togSkeleton   = document.getElementById('tog-skeleton');
+const togLabels     = document.getElementById('tog-labels');
+const togMirror     = document.getElementById('tog-mirror');
+
+// ── 3. Angle Math ────────────────────────────────────────────
+/**
+ * Calculate the angle (degrees) at point B in the triangle A–B–C
+ * @param {{x,y}} A
+ * @param {{x,y}} B  vertex
+ * @param {{x,y}} C
+ */
+function angleBetween(A, B, C) {
+  const AB = { x: A.x - B.x, y: A.y - B.y };
+  const CB = { x: C.x - B.x, y: C.y - B.y };
+  const dot     = AB.x * CB.x + AB.y * CB.y;
+  const magAB   = Math.hypot(AB.x, AB.y);
+  const magCB   = Math.hypot(CB.x, CB.y);
+  if (magAB === 0 || magCB === 0) return 0;
+  const cosAngle = Math.max(-1, Math.min(1, dot / (magAB * magCB)));
+  return Math.round(Math.acos(cosAngle) * (180 / Math.PI));
+}
+
+/**
+ * Calculate the angle between the hip→shoulder vector and vertical (0,−1).
+ * Returns degrees from vertical; 0° = perfectly upright.
+ */
+function backAngleFromVertical(shoulder, hip) {
+  const vec = { x: shoulder.x - hip.x, y: shoulder.y - hip.y };
+  const vertical = { x: 0, y: -1 };
+  const mag = Math.hypot(vec.x, vec.y);
+  if (mag === 0) return 0;
+  const norm = { x: vec.x / mag, y: vec.y / mag };
+  const dot  = norm.x * vertical.x + norm.y * vertical.y;
+  return Math.round(Math.acos(Math.max(-1, Math.min(1, dot))) * (180 / Math.PI));
+}
+
+/**
+ * Average visibility of key landmarks (proxy for confidence).
+ */
+function avgVisibility(landmarks, indices) {
+  let sum = 0;
+  for (const i of indices) sum += (landmarks[i]?.visibility ?? 0);
+  return sum / indices.length;
+}
+
+// ── 4. Feedback Evaluation ───────────────────────────────────
+function evaluatePosture(kneeAngle, backAngle) {
+  const { kneeDeepEnough, backTooForward } = state.thresholds;
+  if (backAngle < backTooForward)      return 'bad';   // too much lean
+  if (kneeAngle > kneeDeepEnough)      return 'warn';  // not deep enough
+  return 'good';
+}
+
+// ── 5. Rep Counting ──────────────────────────────────────────
+/**
+ * State machine: up → down → up counts as 1 rep.
+ * Only counts if the squat quality was acceptable (not 'bad').
+ */
+function updateRepCount(kneeAngle, feedback) {
+  const { repDownAt, repUpAt } = state.thresholds;
+
+  if (state.phase === 'up' && kneeAngle < repDownAt) {
+    state.phase      = 'down';
+    state.phaseLabel = 'Going Down';
+  } else if (state.phase === 'down' && kneeAngle > repUpAt) {
+    state.phase      = 'up';
+    state.phaseLabel = 'Coming Up';
+    if (feedback !== 'bad') {          // only count good / acceptable reps
+      state.repCount++;
+      bumpRepDisplay();
+    }
+  }
+}
+
+function bumpRepDisplay() {
+  const el = document.getElementById('rep-count');
+  el.classList.add('bump');
+  setTimeout(() => el.classList.remove('bump'), 300);
+}
+
+// ── 6. UI Update Helpers ─────────────────────────────────────
+const FEEDBACK_TEXT = {
+  good: '✓ Good Squat Form',
+  warn: '↓ Go Lower',
+  bad:  '⚠ Too Much Forward Lean',
+  idle: 'Waiting for pose…'
+};
+
+function updateUI() {
+  const { kneeAngle, backAngle, confidence, feedback, repCount, phaseLabel } = state;
+
+  // Status dot + text
+  statusDot.className  = 'status-dot' + (state.running ? ' live' : '');
+  statusText.textContent = state.running ? 'LIVE' : 'READY';
+
+  // Quick stat cards
+  setStatCard('stat-knee', kneeAngle, feedback === 'warn' ? 'warn' : '');
+  setStatCard('stat-back', backAngle,  feedback === 'bad'  ? 'bad'  : '');
+  setStatCard('stat-conf', confidence !== null ? Math.round(confidence * 100) : null, '');
+  document.getElementById('stat-conf').textContent = confidence !== null
+    ? Math.round(confidence * 100) + '%' : '—%';
+
+  // Gauges
+  updateGauge('g-knee', 'gf-knee', kneeAngle, 0, 180, feedback === 'warn' ? 'var(--warn)' : 'var(--accent)');
+  updateGauge('g-back', 'gf-back', backAngle,  0, 90,  feedback === 'bad'  ? 'var(--bad)'  : 'var(--good)');
+
+  // Flash overlay
+  flashOverlay.classList.toggle('active', feedback === 'bad' || feedback === 'warn');
+
+  // Feedback badge
+  feedbackBadge.textContent  = FEEDBACK_TEXT[feedback] || FEEDBACK_TEXT.idle;
+  feedbackBadge.className    = 'feedback-badge ' + feedback;  // resets all, applies one
+  feedbackBadge.id           = 'feedback-badge';
+
+  // Rep counter
+  document.getElementById('rep-count').textContent = repCount;
+  document.getElementById('phase-label').textContent = phaseLabel;
+  document.getElementById('phase-down').className = 'phase-dot' + (state.phase === 'down' ? ' down' : '');
+  document.getElementById('phase-up').className   = 'phase-dot' + (state.phase === 'up'   ? ' up'   : '');
+
+  // Checklist
+  setCheck('chk-depth', kneeAngle !== null, kneeAngle !== null && kneeAngle <= state.thresholds.kneeDeepEnough);
+  setCheck('chk-back',  backAngle !== null, backAngle !== null && backAngle >= state.thresholds.backTooForward);
+  setCheck('chk-pose',  confidence !== null, confidence !== null && confidence >= state.thresholds.minConfidence);
+}
+
+function setStatCard(id, val, colorClass) {
+  const el = document.getElementById(id);
+  if (id === 'stat-conf') return; // handled separately
+  el.textContent = val !== null ? val + '°' : '—°';
+  el.className = 'stat-value ' + colorClass;
+}
+
+function updateGauge(textId, fillId, val, min, max, color) {
+  const pct = val !== null ? Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100)) : 0;
+  document.getElementById(textId).textContent = val !== null ? val + '°' : '—°';
+  const fill = document.getElementById(fillId);
+  fill.style.width = pct + '%';
+  fill.style.background = color;
+}
+
+function setCheck(id, detected, passing) {
+  const el = document.getElementById(id);
+  el.className = 'check-item' + (!detected ? '' : passing ? ' pass' : ' fail');
+  el.querySelector('.check-icon').textContent = !detected ? '' : passing ? '✓' : '✕';
+}
+
+// ── 7. Sparkline ─────────────────────────────────────────────
+const MAX_HISTORY = 80;
+
+function pushHistory(val) {
+  if (val === null) return;
+  state.history.push(val);
+  if (state.history.length > MAX_HISTORY) state.history.shift();
+}
+
+function drawSparkline() {
+  const w = sparkCanvas.width;
+  const h = sparkCanvas.height;
+  sparkCtx.clearRect(0, 0, w, h);
+  if (state.history.length < 2) return;
+
+  const minV = 60, maxV = 180;
+  const toY = v => h - ((v - minV) / (maxV - minV)) * h;
+  const toX = (i, len) => (i / (len - 1)) * w;
+
+  // Threshold lines
+  sparkCtx.setLineDash([3, 4]);
+  sparkCtx.strokeStyle = 'rgba(255,23,68,0.3)';
+  sparkCtx.lineWidth = 1;
+  sparkCtx.beginPath();
+  const warnY = toY(state.thresholds.kneeDeepEnough);
+  sparkCtx.moveTo(0, warnY); sparkCtx.lineTo(w, warnY);
+  sparkCtx.stroke();
+  sparkCtx.setLineDash([]);
+
+  // Sparkline path
+  sparkCtx.beginPath();
+  sparkCtx.strokeStyle = 'var(--accent)';
+  sparkCtx.lineWidth = 1.5;
+  sparkCtx.lineJoin = 'round';
+  state.history.forEach((v, i) => {
+    const x = toX(i, state.history.length);
+    const y = toY(v);
+    i === 0 ? sparkCtx.moveTo(x, y) : sparkCtx.lineTo(x, y);
+  });
+  sparkCtx.stroke();
+
+  // Filled area under curve
+  const grd = sparkCtx.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0, 'rgba(0,229,255,0.18)');
+  grd.addColorStop(1, 'rgba(0,229,255,0)');
+  sparkCtx.beginPath();
+  state.history.forEach((v, i) => {
+    const x = toX(i, state.history.length);
+    const y = toY(v);
+    i === 0 ? sparkCtx.moveTo(x, y) : sparkCtx.lineTo(x, y);
+  });
+  sparkCtx.lineTo(toX(state.history.length - 1, state.history.length), h);
+  sparkCtx.lineTo(0, h);
+  sparkCtx.closePath();
+  sparkCtx.fillStyle = grd;
+  sparkCtx.fill();
+}
+
+// ── 8. MediaPipe Result Handler ──────────────────────────────
+/**
+ * Called on every frame by MediaPipe Pose.
+ * Receives the raw results object.
+ */
+function onResults(results) {
+  // Sync canvas size to video display size
+  canvas.width  = video.videoWidth  || canvas.offsetWidth;
+  canvas.height = video.videoHeight || canvas.offsetHeight;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!results.poseLandmarks) {
+    // No pose found
+    state.kneeAngle  = null;
+    state.backAngle  = null;
+    state.confidence = null;
+    state.feedback   = 'idle';
+    updateUI();
+    drawSparkline();
+    return;
+  }
+
+  const lm = results.poseLandmarks;
+
+  /* MediaPipe landmark indices:
+     11 = left shoulder, 12 = right shoulder
+     23 = left hip,      24 = right hip
+     25 = left knee,     26 = right knee
+     27 = left ankle,    28 = right ankle
+  */
+
+  // Pick the side with better visibility (prefer right side for a standard facing view)
+  const useLeft = (lm[23]?.visibility ?? 0) > (lm[24]?.visibility ?? 0);
+  const shoulderIdx = useLeft ? 11 : 12;
+  const hipIdx      = useLeft ? 23 : 24;
+  const kneeIdx     = useLeft ? 25 : 26;
+  const ankleIdx    = useLeft ? 27 : 28;
+
+  const shoulder = lm[shoulderIdx];
+  const hip      = lm[hipIdx];
+  const knee     = lm[kneeIdx];
+  const ankle    = lm[ankleIdx];
+
+  // Compute average confidence over tracked joints
+  const conf = avgVisibility(lm, [shoulderIdx, hipIdx, kneeIdx, ankleIdx]);
+  state.confidence = conf;
+
+  // Only proceed if we have reasonable visibility
+  if (conf >= state.thresholds.minConfidence) {
+    state.kneeAngle = angleBetween(hip, knee, ankle);
+    state.backAngle = backAngleFromVertical(shoulder, hip);
+    state.feedback  = evaluatePosture(state.kneeAngle, state.backAngle);
+    updateRepCount(state.kneeAngle, state.feedback);
+    pushHistory(state.kneeAngle);
+  } else {
+    state.feedback = 'idle';
+  }
+
+  // ── Draw skeleton ─────────────────────────────────────────
+  if (togSkeleton.checked) {
+    // Use MediaPipe's built-in drawing utilities
+    drawConnectors(ctx, lm, POSE_CONNECTIONS, { color: 'rgba(0,229,255,0.4)', lineWidth: 2 });
+
+    // Draw all landmarks (dim)
+    drawLandmarks(ctx, lm, { color: 'rgba(0,229,255,0.35)', lineWidth: 1, radius: 3 });
+
+    // Highlight the 4 tracked joints
+    const tracked = [shoulder, hip, knee, ankle];
+    const colors  = ['#ff9800', '#00bcd4', '#e040fb', '#00e676'];
+    tracked.forEach((pt, i) => {
+      if (!pt) return;
+      const x = pt.x * canvas.width;
+      const y = pt.y * canvas.height;
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fillStyle   = colors[i];
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth   = 1.5;
+      ctx.stroke();
+    });
+
+    // Draw connecting line for the knee angle arc
+    if (shoulder && hip && knee && ankle) {
+      ctx.beginPath();
+      ctx.moveTo(shoulder.x * canvas.width, shoulder.y * canvas.height);
+      ctx.lineTo(hip.x     * canvas.width, hip.y     * canvas.height);
+      ctx.lineTo(knee.x    * canvas.width, knee.y    * canvas.height);
+      ctx.lineTo(ankle.x   * canvas.width, ankle.y   * canvas.height);
+      const lineColor = state.feedback === 'good' ? '#00e676'
+                      : state.feedback === 'warn' ? '#ffea00'
+                      : '#ff1744';
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth   = 3;
+      ctx.stroke();
+    }
+  }
+
+  // ── Draw angle labels on canvas ──────────────────────────
+  if (togLabels.checked && conf >= state.thresholds.minConfidence) {
+    ctx.font      = 'bold 14px Rajdhani, sans-serif';
+    ctx.textAlign = 'center';
+
+    // Knee angle label
+    if (knee) {
+      const kx = knee.x * canvas.width;
+      const ky = knee.y * canvas.height;
+      ctx.fillStyle = '#1a1a2e';
+      ctx.fillRoundRect(kx - 32, ky - 22, 64, 22, 4);
+      ctx.fillStyle = '#e040fb';
+      ctx.fillText(state.kneeAngle + '°', kx, ky - 6);
+    }
+
+    // Back angle label
+    if (hip) {
+      const hx = hip.x * canvas.width;
+      const hy = hip.y * canvas.height;
+      ctx.fillStyle = '#1a1a2e';
+      ctx.fillRoundRect(hx - 32, hy - 22, 64, 22, 4);
+      ctx.fillStyle = '#00bcd4';
+      ctx.fillText(state.backAngle + '°', hx, hy - 6);
+    }
+  }
+
+  // Update UI panels and sparkline
+  updateUI();
+  drawSparkline();
+}
+
+// Polyfill fillRoundRect for older browsers
+if (!CanvasRenderingContext2D.prototype.fillRoundRect) {
+  CanvasRenderingContext2D.prototype.fillRoundRect = function(x, y, w, h, r) {
+    this.beginPath();
+    this.moveTo(x + r, y);
+    this.lineTo(x + w - r, y);
+    this.quadraticCurveTo(x + w, y, x + w, y + r);
+    this.lineTo(x + w, y + h - r);
+    this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    this.lineTo(x + r, y + h);
+    this.quadraticCurveTo(x, y + h, x, y + h - r);
+    this.lineTo(x, y + r);
+    this.quadraticCurveTo(x, y, x + r, y);
+    this.closePath();
+    this.fill();
+  };
+}
+
+// ── 9. Start / Reset ─────────────────────────────────────────
+let pose   = null;
+let camera = null;
+
+btnStart.addEventListener('click', async () => {
+  startOverlay.classList.add('hidden');
+  await startPose();
+});
+
+btnReset.addEventListener('click', () => {
+  state.repCount   = 0;
+  state.history    = [];
+  state.phase      = 'up';
+  state.phaseLabel = 'Waiting';
+  updateUI();
+  drawSparkline();
+});
+
+// Mirror toggle
+togMirror.addEventListener('change', () => {
+  video.style.transform  = togMirror.checked ? 'scaleX(-1)' : 'none';
+  canvas.style.transform = togMirror.checked ? 'scaleX(-1)' : 'none';
+});
+
+async function startPose() {
+  // ── Initialise MediaPipe Pose ─────────────────────────────
+  pose = new Pose({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  });
+
+  pose.setOptions({
+    modelComplexity:     1,         // 0=lite, 1=full, 2=heavy
+    smoothLandmarks:     true,
+    enableSegmentation:  false,
+    minDetectionConfidence: 0.55,
+    minTrackingConfidence:  0.5,
+  });
+
+  pose.onResults(onResults);
+
+  // ── Set up Camera ─────────────────────────────────────────
+  camera = new Camera(video, {
+    onFrame: async () => {
+      await pose.send({ image: video });
+    },
+    width: 640,
+    height: 480,
+  });
+
+  await camera.start();
+
+  video.style.opacity = '0';          // hide raw video; canvas draws over it
+  state.running = true;
+  updateUI();
+}
+
+// Initial idle UI draw
+updateUI();
+drawSparkline();
+</script>
+</body>
+</html>
