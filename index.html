@@ -1,1123 +1,1126 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>SquatForm AI — Real-Time Posture Analyzer</title>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="theme-color" content="#0a0609"/>
+<title>DanceBurn — Live Energy Tracker</title>
 
-  <!-- Google Fonts: Rajdhani (display) + DM Sans (body) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=Syne+Mono&family=Nunito:wght@300;400;600&display=swap" rel="stylesheet"/>
 
-  <!-- MediaPipe Pose CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
 
-  <style>
-    /* ─── CSS Custom Properties ─────────────────────────────── */
-    :root {
-      --bg:           #080c10;
-      --surface:      #0e1318;
-      --surface2:     #141b22;
-      --border:       #1e2d3d;
-      --accent:       #00e5ff;
-      --accent-dim:   #0097a7;
-      --good:         #00e676;
-      --warn:         #ffea00;
-      --bad:          #ff1744;
-      --text:         #cfd8e3;
-      --text-muted:   #5a7080;
-      --font-display: 'Rajdhani', sans-serif;
-      --font-body:    'DM Sans', sans-serif;
-      --radius:       10px;
-    }
+<style>
+/* ═══════════════════════════════════════════════
+   DESIGN SYSTEM — warm neon on deep black
+   Hot pink  #ff2d78   Amber     #ffaa00
+   Teal      #00f5c8   Dim bg    #0a0609
+   ═══════════════════════════════════════════════ */
+:root{
+  --bg:       #0a0609;
+  --surface:  #130c10;
+  --s2:       #1c1118;
+  --border:   #2e1d27;
+  --pink:     #ff2d78;
+  --pink-dim: #9c1a47;
+  --amber:    #ffaa00;
+  --teal:     #00f5c8;
+  --text:     #f0dce8;
+  --muted:    #7a5068;
+  --ff-head:  'Syne', sans-serif;
+  --ff-mono:  'Syne Mono', monospace;
+  --ff-body:  'Nunito', sans-serif;
+  --r:        14px;
+  /* safe area for mobile notches */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
 
-    /* ─── Reset & Base ──────────────────────────────────────── */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html{height:100%;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--ff-body);
+  min-height:100%;
+  display:flex;
+  flex-direction:column;
+  overflow-x:hidden;
+  padding-top:var(--sat);
+  padding-bottom:var(--sab);
+}
 
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-body);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow-x: hidden;
-    }
+/* grain overlay */
+body::after{
+  content:'';
+  position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events:none;
+  z-index:9999;
+  opacity:.55;
+}
 
-    /* ─── Scanline texture overlay ──────────────────────────── */
-    body::before {
-      content: '';
-      position: fixed; inset: 0;
-      background: repeating-linear-gradient(
-        0deg,
-        transparent,
-        transparent 2px,
-        rgba(0,0,0,0.07) 2px,
-        rgba(0,0,0,0.07) 4px
-      );
-      pointer-events: none;
-      z-index: 9998;
-    }
+/* ── SETUP SCREEN ──────────────────────────────────── */
+#setup-screen{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  padding:28px 24px;
+  gap:32px;
+  min-height:100dvh;
+}
 
-    /* ─── Header ────────────────────────────────────────────── */
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 28px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(8,12,16,0.95);
-      backdrop-filter: blur(8px);
-      position: sticky; top: 0;
-      z-index: 100;
-    }
+.logo-block{text-align:center;}
+.logo-main{
+  font-family:var(--ff-head);
+  font-size:clamp(2.4rem,8vw,4rem);
+  font-weight:800;
+  letter-spacing:-0.02em;
+  line-height:1;
+  background:linear-gradient(135deg,var(--pink) 0%,var(--amber) 100%);
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.logo-sub{
+  font-family:var(--ff-mono);
+  font-size:.7rem;
+  letter-spacing:.25em;
+  color:var(--muted);
+  text-transform:uppercase;
+  margin-top:6px;
+}
 
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-    }
-    .brand-name {
-      font-family: var(--font-display);
-      font-size: 1.55rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      color: #fff;
-    }
-    .brand-tag {
-      font-size: 0.65rem;
-      font-weight: 500;
-      color: var(--accent);
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      border: 1px solid var(--accent-dim);
-      padding: 2px 6px;
-      border-radius: 3px;
-    }
+.setup-card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:24px;
+  width:100%;
+  max-width:400px;
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+}
+.setup-card h2{
+  font-family:var(--ff-head);
+  font-size:.75rem;
+  letter-spacing:.2em;
+  text-transform:uppercase;
+  color:var(--pink);
+}
 
-    .status-pill {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 0.75rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-    .status-dot {
-      width: 8px; height: 8px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      transition: background 0.4s, box-shadow 0.4s;
-    }
-    .status-dot.live {
-      background: var(--good);
-      box-shadow: 0 0 8px var(--good);
-      animation: pulse-dot 1.5s ease-in-out infinite;
-    }
-    @keyframes pulse-dot {
-      0%,100% { opacity: 1; }
-      50%      { opacity: 0.5; }
-    }
+.field{display:flex;flex-direction:column;gap:6px;}
+.field label{font-size:.78rem;color:var(--muted);letter-spacing:.06em;}
+.field input, .field select{
+  background:var(--s2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  color:var(--text);
+  font-family:var(--ff-body);
+  font-size:.95rem;
+  padding:11px 14px;
+  outline:none;
+  -webkit-appearance:none;
+  appearance:none;
+  transition:border-color .2s;
+}
+.field input:focus, .field select:focus{border-color:var(--pink);}
 
-    /* ─── Main Layout ───────────────────────────────────────── */
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1fr 320px;
-      gap: 20px;
-      padding: 20px 28px;
-      max-width: 1200px;
-      margin: 0 auto;
-      width: 100%;
-    }
+.intensity-grid{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:8px;
+}
+.intensity-btn{
+  background:var(--s2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  color:var(--muted);
+  font-family:var(--ff-body);
+  font-size:.78rem;
+  padding:10px 6px;
+  cursor:pointer;
+  text-align:center;
+  transition:all .2s;
+  user-select:none;
+}
+.intensity-btn.active{
+  border-color:var(--pink);
+  color:var(--pink);
+  background:rgba(255,45,120,.08);
+}
 
-    /* ─── Video Column ──────────────────────────────────────── */
-    .video-col {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
+#btn-go{
+  background:linear-gradient(135deg,var(--pink),var(--amber));
+  border:none;
+  border-radius:40px;
+  color:#0a0609;
+  font-family:var(--ff-head);
+  font-size:1.05rem;
+  font-weight:800;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  padding:16px;
+  cursor:pointer;
+  transition:opacity .2s, transform .15s;
+  width:100%;
+  margin-top:4px;
+}
+#btn-go:hover{opacity:.88;transform:scale(1.02);}
 
-    .video-wrapper {
-      position: relative;
-      width: 100%;
-      background: #000;
-      border-radius: var(--radius);
-      border: 1px solid var(--border);
-      overflow: hidden;
-      aspect-ratio: 4/3;
-    }
+/* ── TRACKER SCREEN ────────────────────────────────── */
+#tracker-screen{
+  display:none;
+  flex-direction:column;
+  min-height:100dvh;
+  position:relative;
+}
 
-    #video {
-      position: absolute; inset: 0;
-      width: 100%; height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1); /* mirror effect */
-      opacity: 0;
-    }
+/* video area fills top portion */
+.camera-area{
+  position:relative;
+  width:100%;
+  background:#000;
+  overflow:hidden;
+  flex-shrink:0;
+}
+/* On mobile portrait: 3/4 ratio. On landscape / desktop: shorter */
+.camera-area{
+  height:min(65vw * (4/3), 56vh);
+  height:clamp(220px, 56vw, 56vh);
+}
+@media(orientation:landscape){
+  .camera-area{height:min(50vh, 340px);}
+}
+@media(min-width:600px){
+  .camera-area{
+    max-width:560px;
+    margin:0 auto;
+    border-radius:0 0 var(--r) var(--r);
+    height:420px;
+  }
+}
 
-    #canvas {
-      position: absolute; inset: 0;
-      width: 100%; height: 100%;
-      transform: scaleX(-1);
-    }
+#video{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  object-fit:cover;
+  transform:scaleX(-1);
+  opacity:0;
+}
+#overlay-canvas{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  transform:scaleX(-1);
+}
 
-    /* Red flash overlay */
-    #flash-overlay {
-      position: absolute; inset: 0;
-      background: rgba(255, 23, 68, 0.18);
-      border: 2px solid var(--bad);
-      border-radius: var(--radius);
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.25s ease;
-      z-index: 10;
-    }
-    #flash-overlay.active { opacity: 1; }
+/* energy pulse ring — concentric circles that pulse with MET level */
+#pulse-ring{
+  position:absolute;
+  bottom:14px; right:14px;
+  width:56px; height:56px;
+  pointer-events:none;
+}
+.pulse-circle{
+  position:absolute;
+  border-radius:50%;
+  border:2px solid var(--pink);
+  opacity:0;
+  animation:pulse-expand 2s ease-out infinite;
+}
+.pulse-circle:nth-child(1){inset:0;animation-delay:0s;}
+.pulse-circle:nth-child(2){inset:-10px;animation-delay:.6s;}
+.pulse-circle:nth-child(3){inset:-20px;animation-delay:1.2s;}
+@keyframes pulse-expand{
+  0%{transform:scale(.6);opacity:.8;}
+  100%{transform:scale(1.4);opacity:0;}
+}
+#pulse-dot{
+  position:absolute;inset:16px;
+  border-radius:50%;
+  background:var(--pink);
+  box-shadow:0 0 12px var(--pink);
+}
 
-    /* Feedback badge pinned inside video */
-    #feedback-badge {
-      position: absolute;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      padding: 9px 24px;
-      border-radius: 40px;
-      font-family: var(--font-display);
-      font-size: 1.05rem;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      white-space: nowrap;
-      transition: background 0.3s, color 0.3s, border-color 0.3s;
-      border: 2px solid transparent;
-    }
-    #feedback-badge.good  { background: rgba(0,230,118,0.15); color: var(--good); border-color: var(--good); }
-    #feedback-badge.warn  { background: rgba(255,234,0,0.12); color: var(--warn); border-color: var(--warn); }
-    #feedback-badge.bad   { background: rgba(255,23,68,0.15);  color: var(--bad);  border-color: var(--bad);  }
-    #feedback-badge.idle  { background: rgba(90,112,128,0.15); color: var(--text-muted); border-color: var(--border); }
+/* live calorie badge pinned top-centre of camera */
+#live-badge{
+  position:absolute;
+  top:12px; left:50%; transform:translateX(-50%);
+  background:rgba(10,6,9,.75);
+  backdrop-filter:blur(8px);
+  border:1px solid var(--pink-dim);
+  border-radius:40px;
+  padding:6px 18px;
+  display:flex;
+  align-items:baseline;
+  gap:5px;
+  z-index:20;
+  white-space:nowrap;
+}
+.badge-cal{
+  font-family:var(--ff-head);
+  font-size:1.6rem;
+  font-weight:800;
+  color:var(--pink);
+  line-height:1;
+  transition:color .3s;
+  text-shadow:0 0 18px var(--pink);
+}
+.badge-unit{font-size:.65rem;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;}
 
-    /* Corner watermark grid lines */
-    .video-wrapper::after {
-      content: '';
-      position: absolute; inset: 0;
-      background:
-        linear-gradient(to right, rgba(0,229,255,0.04) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(0,229,255,0.04) 1px, transparent 1px);
-      background-size: 40px 40px;
-      pointer-events: none;
-    }
+/* intensity label badge */
+#intensity-badge{
+  position:absolute;
+  top:12px; left:12px;
+  background:rgba(10,6,9,.7);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:5px 10px;
+  font-family:var(--ff-mono);
+  font-size:.65rem;
+  letter-spacing:.1em;
+  color:var(--muted);
+  text-transform:uppercase;
+  z-index:20;
+}
+#intensity-label-live{color:var(--amber);}
 
-    /* Start button overlay */
-    #start-overlay {
-      position: absolute; inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: rgba(8,12,16,0.88);
-      z-index: 30;
-      gap: 16px;
-      transition: opacity 0.5s;
-    }
-    #start-overlay.hidden { opacity: 0; pointer-events: none; }
+/* ── DASHBOARD ─────────────────────────────────────── */
+.dashboard{
+  flex:1;
+  padding:16px 16px calc(16px + var(--sab));
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+@media(min-width:600px){
+  .dashboard{
+    max-width:560px;
+    margin:0 auto;
+    width:100%;
+    padding:20px 0 24px;
+    grid-template-columns:repeat(3,1fr);
+  }
+}
 
-    .start-icon {
-      width: 64px; height: 64px;
-      border-radius: 50%;
-      border: 2px solid var(--accent);
-      display: flex; align-items: center; justify-content: center;
-      color: var(--accent);
-      font-size: 1.8rem;
-      animation: float 3s ease-in-out infinite;
-    }
-    @keyframes float {
-      0%,100% { transform: translateY(0); }
-      50%      { transform: translateY(-8px); }
-    }
+.dash-card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:14px;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  position:relative;
+  overflow:hidden;
+}
+.dash-card::before{
+  content:'';
+  position:absolute;
+  top:0;left:0;right:0;
+  height:2px;
+  background:linear-gradient(90deg,transparent,var(--pink),transparent);
+  opacity:0;
+  transition:opacity .3s;
+}
+.dash-card.hot::before{opacity:1;}
 
-    #btn-start {
-      background: var(--accent);
-      color: #000;
-      border: none;
-      padding: 12px 36px;
-      border-radius: 40px;
-      font-family: var(--font-display);
-      font-size: 1rem;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: opacity 0.2s, transform 0.15s;
-    }
-    #btn-start:hover { opacity: 0.85; transform: scale(1.03); }
+.dash-label{
+  font-family:var(--ff-mono);
+  font-size:.58rem;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.dash-value{
+  font-family:var(--ff-head);
+  font-size:1.6rem;
+  font-weight:800;
+  line-height:1;
+  color:var(--text);
+  transition:color .3s;
+}
+.dash-value.pink{color:var(--pink);text-shadow:0 0 14px rgba(255,45,120,.4);}
+.dash-value.amber{color:var(--amber);}
+.dash-value.teal{color:var(--teal);}
+.dash-sub{font-size:.65rem;color:var(--muted);}
 
-    .start-hint {
-      font-size: 0.75rem;
-      color: var(--text-muted);
-      letter-spacing: 0.06em;
-    }
+/* wide card */
+.dash-card.wide{grid-column:span 2;}
+@media(min-width:600px){.dash-card.wide{grid-column:span 3;}}
 
-    /* ─── Quick Stats Bar ───────────────────────────────────── */
-    .stats-bar {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-    }
+/* Movement intensity bar */
+.motion-bar-wrap{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:4px;
+}
+.motion-track{
+  flex:1;
+  height:6px;
+  background:var(--s2);
+  border-radius:3px;
+  overflow:hidden;
+}
+.motion-fill{
+  height:100%;
+  border-radius:3px;
+  background:linear-gradient(90deg,var(--pink),var(--amber));
+  transition:width .25s ease;
+  width:0%;
+}
 
-    .stat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .stat-label {
-      font-size: 0.65rem;
-      text-transform: uppercase;
-      letter-spacing: 0.14em;
-      color: var(--text-muted);
-    }
-    .stat-value {
-      font-family: var(--font-display);
-      font-size: 1.7rem;
-      font-weight: 700;
-      color: #fff;
-      line-height: 1;
-    }
-    .stat-value.good { color: var(--good); }
-    .stat-value.warn { color: var(--warn); }
-    .stat-value.bad  { color: var(--bad);  }
-    .stat-sub {
-      font-size: 0.65rem;
-      color: var(--text-muted);
-    }
+/* Calorie ring */
+.ring-wrap{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:8px 0;
+}
+svg.ring{width:90px;height:90px;transform:rotate(-90deg);}
+.ring-bg{fill:none;stroke:var(--s2);stroke-width:7;}
+.ring-fg{
+  fill:none;
+  stroke:url(#ringGrad);
+  stroke-width:7;
+  stroke-linecap:round;
+  stroke-dasharray:226;
+  stroke-dashoffset:226;
+  transition:stroke-dashoffset .4s ease;
+}
+.ring-text{
+  font-family:var(--ff-head);
+  font-size:.95rem;
+  font-weight:800;
+  fill:var(--text);
+  text-anchor:middle;
+  dominant-baseline:central;
+}
 
-    /* ─── Right Panel ───────────────────────────────────────── */
-    .panel-col {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
+/* Timeline sparkline */
+#spark-canvas{width:100%;height:48px;display:block;}
 
-    .panel-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
+/* Control buttons */
+.controls{
+  display:flex;
+  gap:10px;
+  padding:0 16px 16px;
+  max-width:560px;
+  margin:0 auto;
+  width:100%;
+}
+@media(min-width:600px){.controls{padding:0 0 20px;}}
 
-    .panel-title {
-      font-family: var(--font-display);
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      color: var(--accent-dim);
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .panel-title::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--border);
-    }
+.ctrl-btn{
+  flex:1;
+  padding:13px;
+  border-radius:40px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--text);
+  font-family:var(--ff-head);
+  font-size:.85rem;
+  font-weight:700;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  cursor:pointer;
+  transition:all .2s;
+}
+.ctrl-btn:hover{border-color:var(--pink);color:var(--pink);}
+.ctrl-btn.primary{
+  background:linear-gradient(135deg,var(--pink),var(--amber));
+  border:none;
+  color:#0a0609;
+}
+.ctrl-btn.primary:hover{opacity:.85;}
+.ctrl-btn.danger{border-color:var(--pink-dim);color:var(--muted);}
+.ctrl-btn.danger:hover{border-color:var(--pink);color:var(--pink);}
 
-    /* Angle gauges */
-    .gauge-row {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
+/* session paused overlay */
+#pause-overlay{
+  position:absolute;inset:0;
+  background:rgba(10,6,9,.72);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  z-index:50;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .3s;
+}
+#pause-overlay.show{opacity:1;pointer-events:all;}
+.pause-label{
+  font-family:var(--ff-head);
+  font-size:1.6rem;
+  font-weight:800;
+  color:var(--text);
+  letter-spacing:.1em;
+  text-transform:uppercase;
+}
 
-    .gauge-item { }
-    .gauge-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 5px;
-    }
-    .gauge-name {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      font-weight: 500;
-    }
-    .gauge-num {
-      font-family: var(--font-display);
-      font-size: 1.15rem;
-      font-weight: 700;
-      color: #fff;
-      transition: color 0.3s;
-    }
-    .gauge-track {
-      width: 100%;
-      height: 5px;
-      background: var(--surface2);
-      border-radius: 3px;
-      overflow: hidden;
-    }
-    .gauge-fill {
-      height: 100%;
-      border-radius: 3px;
-      transition: width 0.2s ease, background 0.3s;
-      background: var(--accent);
-    }
+/* ── SUMMARY SCREEN ────────────────────────────────── */
+#summary-screen{
+  display:none;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:100dvh;
+  padding:32px 24px calc(32px + var(--sab));
+  gap:24px;
+  text-align:center;
+}
+.summary-title{
+  font-family:var(--ff-head);
+  font-size:clamp(1.4rem,6vw,2.2rem);
+  font-weight:800;
+  background:linear-gradient(135deg,var(--pink),var(--amber));
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.summary-cal{
+  font-family:var(--ff-head);
+  font-size:clamp(4rem,20vw,7rem);
+  font-weight:800;
+  line-height:1;
+  color:var(--pink);
+  text-shadow:0 0 40px rgba(255,45,120,.35);
+}
+.summary-grid{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:12px;
+  width:100%;
+  max-width:400px;
+}
+.sum-item{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:14px 10px;
+}
+.sum-val{font-family:var(--ff-head);font-size:1.3rem;font-weight:800;color:var(--amber);}
+.sum-lbl{font-size:.6rem;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-top:3px;}
+.sum-message{
+  font-size:.95rem;
+  color:var(--muted);
+  max-width:320px;
+  line-height:1.6;
+}
+#btn-again{
+  background:linear-gradient(135deg,var(--pink),var(--amber));
+  border:none;
+  border-radius:40px;
+  color:#0a0609;
+  font-family:var(--ff-head);
+  font-size:1rem;
+  font-weight:800;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  padding:15px 40px;
+  cursor:pointer;
+  transition:opacity .2s,transform .15s;
+}
+#btn-again:hover{opacity:.88;transform:scale(1.03);}
 
-    /* Rep counter */
-    .rep-display {
-      text-align: center;
-    }
-    .rep-big {
-      font-family: var(--font-display);
-      font-size: 4.5rem;
-      font-weight: 700;
-      line-height: 1;
-      color: #fff;
-      letter-spacing: -0.02em;
-      transition: transform 0.15s;
-    }
-    .rep-big.bump {
-      transform: scale(1.2);
-      color: var(--good);
-    }
-    .rep-sub {
-      font-size: 0.68rem;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.15em;
-      margin-top: 4px;
-    }
-    .rep-phase {
-      margin-top: 10px;
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-    .phase-dot {
-      width: 7px; height: 7px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      transition: background 0.3s;
-    }
-    .phase-dot.down { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
-    .phase-dot.up   { background: var(--good);   box-shadow: 0 0 6px var(--good);   }
+/* ── ANIMATIONS ────────────────────────────────────── */
+@keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.18)}100%{transform:scale(1)}}
+.pop{animation:pop .25s ease;}
 
-    /* Checklist */
-    .check-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .check-item {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      transition: color 0.3s;
-    }
-    .check-item.pass { color: var(--text); }
-    .check-icon {
-      width: 18px; height: 18px;
-      border-radius: 50%;
-      border: 1.5px solid var(--border);
-      flex-shrink: 0;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 0.55rem;
-      transition: background 0.3s, border-color 0.3s;
-    }
-    .check-item.pass   .check-icon { background: var(--good);   border-color: var(--good); }
-    .check-item.fail   .check-icon { background: var(--bad);    border-color: var(--bad);  }
-    .check-item.warn   .check-icon { background: var(--warn);   border-color: var(--warn); }
-
-    /* History sparkline */
-    #sparkline-canvas {
-      width: 100%;
-      height: 60px;
-      display: block;
-    }
-
-    /* Settings toggles */
-    .setting-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 0;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.78rem;
-      color: var(--text-muted);
-    }
-    .setting-row:last-child { border-bottom: none; }
-
-    .toggle {
-      position: relative;
-      width: 34px; height: 18px;
-    }
-    .toggle input { opacity: 0; width: 0; height: 0; }
-    .toggle-slider {
-      position: absolute; inset: 0;
-      background: var(--surface2);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      cursor: pointer;
-      transition: 0.3s;
-    }
-    .toggle-slider::before {
-      content: '';
-      position: absolute;
-      width: 12px; height: 12px;
-      left: 2px; top: 2px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      transition: 0.3s;
-    }
-    .toggle input:checked + .toggle-slider { background: var(--accent-dim); border-color: var(--accent); }
-    .toggle input:checked + .toggle-slider::before { transform: translateX(16px); background: var(--accent); }
-
-    /* Reset button */
-    #btn-reset {
-      width: 100%;
-      padding: 10px;
-      background: transparent;
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      color: var(--text-muted);
-      font-family: var(--font-body);
-      font-size: 0.78rem;
-      letter-spacing: 0.08em;
-      cursor: pointer;
-      text-transform: uppercase;
-      transition: border-color 0.2s, color 0.2s;
-    }
-    #btn-reset:hover { border-color: var(--accent-dim); color: var(--accent); }
-
-    /* ─── Responsive ────────────────────────────────────────── */
-    @media (max-width: 800px) {
-      main { grid-template-columns: 1fr; padding: 12px 14px; }
-      .panel-col { order: -1; flex-direction: row; flex-wrap: wrap; }
-      .panel-card { flex: 1 1 220px; }
-      .stats-bar { grid-template-columns: repeat(3,1fr); }
-    }
-  </style>
+@keyframes fadeIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.fadeIn{animation:fadeIn .45s ease forwards;}
+</style>
 </head>
 <body>
 
-<!-- ═══ HEADER ═══════════════════════════════════════════════ -->
-<header>
-  <div class="brand">
-    <span class="brand-name">SquatForm</span>
-    <span class="brand-tag">AI</span>
+<!-- ═══════════════ SETUP SCREEN ═══════════════════════════ -->
+<div id="setup-screen">
+  <div class="logo-block fadeIn">
+    <div class="logo-main">DanceBurn</div>
+    <div class="logo-sub">Live Energy Tracker</div>
   </div>
-  <div class="status-pill">
-    <div class="status-dot" id="status-dot"></div>
-    <span id="status-text">READY</span>
+
+  <div class="setup-card fadeIn" style="animation-delay:.15s">
+    <h2>About You</h2>
+    <div class="field">
+      <label>Weight (kg)</label>
+      <input type="number" id="inp-weight" value="60" min="30" max="200" inputmode="decimal"/>
+    </div>
+    <div class="field">
+      <label>Age</label>
+      <input type="number" id="inp-age" value="25" min="10" max="90" inputmode="decimal"/>
+    </div>
+    <div class="field">
+      <label>Biological Sex</label>
+      <select id="inp-sex">
+        <option value="f">Female</option>
+        <option value="m">Male</option>
+      </select>
+    </div>
   </div>
-</header>
 
-<!-- ═══ MAIN ══════════════════════════════════════════════════ -->
-<main>
+  <div class="setup-card fadeIn" style="animation-delay:.28s">
+    <h2>Dance Style</h2>
+    <div class="intensity-grid" id="style-grid">
+      <div class="intensity-btn active" data-met="4.5">💃 Casual</div>
+      <div class="intensity-btn" data-met="6.5">🔥 Cardio</div>
+      <div class="intensity-btn" data-met="8.5">⚡ Intense</div>
+    </div>
+    <div class="field" style="margin-top:4px">
+      <label>Camera Facing</label>
+      <select id="inp-cam">
+        <option value="user">Front Camera</option>
+        <option value="environment">Rear Camera</option>
+      </select>
+    </div>
+  </div>
 
-  <!-- Left: Video + Stats -->
-  <div class="video-col">
+  <button id="btn-go" class="fadeIn" style="animation-delay:.4s;max-width:400px;width:100%">
+    Start Dancing →
+  </button>
+</div>
 
-    <!-- Video wrapper -->
-    <div class="video-wrapper">
-      <video id="video" playsinline muted></video>
-      <canvas id="canvas"></canvas>
-      <div id="flash-overlay"></div>
-      <div id="feedback-badge" class="idle">Waiting for pose…</div>
+<!-- ═══════════════ TRACKER SCREEN ═════════════════════════ -->
+<div id="tracker-screen">
 
-      <!-- Start Screen -->
-      <div id="start-overlay">
-        <div class="start-icon">▶</div>
-        <button id="btn-start">Start Camera</button>
-        <div class="start-hint">Allow camera access when prompted</div>
-      </div>
+  <div class="camera-area">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay-canvas"></canvas>
+
+    <!-- live calorie badge -->
+    <div id="live-badge">
+      <span class="badge-cal" id="badge-cal">0.0</span>
+      <span class="badge-unit">kcal</span>
     </div>
 
-    <!-- Quick stats -->
-    <div class="stats-bar">
-      <div class="stat-card">
-        <div class="stat-label">Knee Angle</div>
-        <div class="stat-value" id="stat-knee">—°</div>
-        <div class="stat-sub">hip → knee → ankle</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Back Angle</div>
-        <div class="stat-value" id="stat-back">—°</div>
-        <div class="stat-sub">vs vertical</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Confidence</div>
-        <div class="stat-value" id="stat-conf">—%</div>
-        <div class="stat-sub">avg landmark vis.</div>
-      </div>
+    <!-- dance style badge -->
+    <div id="intensity-badge">
+      Style: <span id="intensity-label-live">—</span>
     </div>
 
+    <!-- motion pulse rings -->
+    <div id="pulse-ring">
+      <div class="pulse-circle"></div>
+      <div class="pulse-circle"></div>
+      <div class="pulse-circle"></div>
+      <div id="pulse-dot"></div>
+    </div>
+
+    <!-- pause overlay -->
+    <div id="pause-overlay">
+      <div class="pause-label">⏸ Paused</div>
+    </div>
   </div>
 
-  <!-- Right: Panel column -->
-  <div class="panel-col">
+  <!-- Dashboard grid -->
+  <div class="dashboard">
 
-    <!-- Angle gauges -->
-    <div class="panel-card">
-      <div class="panel-title">Angles</div>
-      <div class="gauge-row">
-        <div class="gauge-item">
-          <div class="gauge-header">
-            <span class="gauge-name">Knee Angle</span>
-            <span class="gauge-num" id="g-knee">—°</span>
+    <!-- Calories ring card -->
+    <div class="dash-card wide" id="card-cal">
+      <div class="dash-label">Total Burned</div>
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 80 80">
+            <defs>
+              <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ff2d78"/>
+                <stop offset="100%" stop-color="#ffaa00"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-bg" cx="40" cy="40" r="36"/>
+            <circle class="ring-fg" id="ring-fg" cx="40" cy="40" r="36"/>
+            <text class="ring-text" id="ring-text" x="40" y="40" transform="rotate(90,40,40)">0</text>
+          </svg>
+        </div>
+        <div style="flex:1;min-width:120px">
+          <div class="dash-value pink" id="val-cal" style="font-size:2.6rem">0.0</div>
+          <div class="dash-sub">kilocalories</div>
+          <div class="motion-bar-wrap" style="margin-top:10px">
+            <span style="font-size:.6rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase">Motion</span>
+            <div class="motion-track"><div class="motion-fill" id="motion-fill"></div></div>
+            <span class="dash-sub" id="motion-pct">0%</span>
           </div>
-          <div class="gauge-track"><div class="gauge-fill" id="gf-knee" style="width:0%"></div></div>
-        </div>
-        <div class="gauge-item">
-          <div class="gauge-header">
-            <span class="gauge-name">Back Angle</span>
-            <span class="gauge-num" id="g-back">—°</span>
-          </div>
-          <div class="gauge-track"><div class="gauge-fill" id="gf-back" style="width:0%"></div></div>
         </div>
       </div>
     </div>
 
-    <!-- Rep Counter -->
-    <div class="panel-card">
-      <div class="panel-title">Rep Counter</div>
-      <div class="rep-display">
-        <div class="rep-big" id="rep-count">0</div>
-        <div class="rep-sub">Squats</div>
-        <div class="rep-phase">
-          <div class="phase-dot" id="phase-down"></div>
-          <span id="phase-label">Waiting</span>
-          <div class="phase-dot" id="phase-up"></div>
-        </div>
-      </div>
+    <!-- Duration -->
+    <div class="dash-card">
+      <div class="dash-label">Duration</div>
+      <div class="dash-value amber" id="val-time">0:00</div>
+      <div class="dash-sub">elapsed</div>
     </div>
 
-    <!-- Form Checklist -->
-    <div class="panel-card">
-      <div class="panel-title">Form Check</div>
-      <div class="check-list">
-        <div class="check-item" id="chk-depth">
-          <div class="check-icon">✓</div>
-          <span>Adequate squat depth</span>
-        </div>
-        <div class="check-item" id="chk-back">
-          <div class="check-icon">✓</div>
-          <span>Back not too forward</span>
-        </div>
-        <div class="check-item" id="chk-pose">
-          <div class="check-icon">✓</div>
-          <span>Pose detected</span>
-        </div>
-      </div>
+    <!-- MET / intensity -->
+    <div class="dash-card">
+      <div class="dash-label">Activity</div>
+      <div class="dash-value teal" id="val-met">—</div>
+      <div class="dash-sub">live MET score</div>
     </div>
 
-    <!-- History sparkline -->
-    <div class="panel-card">
-      <div class="panel-title">Knee Angle History</div>
-      <canvas id="sparkline-canvas" width="280" height="60"></canvas>
+    <!-- Burn rate -->
+    <div class="dash-card">
+      <div class="dash-label">Burn Rate</div>
+      <div class="dash-value" id="val-rate">—</div>
+      <div class="dash-sub">kcal / min</div>
     </div>
 
-    <!-- Settings -->
-    <div class="panel-card">
-      <div class="panel-title">Settings</div>
-      <div class="setting-row">
-        <span>Show Skeleton</span>
-        <label class="toggle"><input type="checkbox" id="tog-skeleton" checked><span class="toggle-slider"></span></label>
-      </div>
-      <div class="setting-row">
-        <span>Show Angles on Canvas</span>
-        <label class="toggle"><input type="checkbox" id="tog-labels" checked><span class="toggle-slider"></span></label>
-      </div>
-      <div class="setting-row">
-        <span>Mirror View</span>
-        <label class="toggle"><input type="checkbox" id="tog-mirror" checked><span class="toggle-slider"></span></label>
-      </div>
-      <br/>
-      <button id="btn-reset">Reset Session</button>
+    <!-- Moves -->
+    <div class="dash-card">
+      <div class="dash-label">Moves</div>
+      <div class="dash-value" id="val-moves">0</div>
+      <div class="dash-sub">motion events</div>
+    </div>
+
+    <!-- Avg motion -->
+    <div class="dash-card">
+      <div class="dash-label">Peak Motion</div>
+      <div class="dash-value" id="val-peak">0%</div>
+      <div class="dash-sub">highest burst</div>
+    </div>
+
+    <!-- Sparkline wide -->
+    <div class="dash-card wide">
+      <div class="dash-label">Calorie Timeline</div>
+      <canvas id="spark-canvas"></canvas>
     </div>
 
   </div>
-</main>
 
-<!-- ═══ SCRIPT ════════════════════════════════════════════════ -->
+  <!-- Controls -->
+  <div class="controls">
+    <button class="ctrl-btn" id="btn-pause">⏸ Pause</button>
+    <button class="ctrl-btn danger" id="btn-stop">Stop</button>
+  </div>
+</div>
+
+<!-- ═══════════════ SUMMARY SCREEN ════════════════════════ -->
+<div id="summary-screen">
+  <div class="summary-title">Session Complete 🎉</div>
+  <div>
+    <div class="summary-cal" id="sum-cal">0</div>
+    <div style="font-size:.8rem;color:var(--muted);letter-spacing:.15em;text-transform:uppercase;margin-top:4px">kilocalories burned</div>
+  </div>
+  <div class="summary-grid">
+    <div class="sum-item"><div class="sum-val" id="sum-time">0:00</div><div class="sum-lbl">Duration</div></div>
+    <div class="sum-item"><div class="sum-val" id="sum-moves">0</div><div class="sum-lbl">Moves</div></div>
+    <div class="sum-item"><div class="sum-val" id="sum-peak">0%</div><div class="sum-lbl">Peak Motion</div></div>
+  </div>
+  <div class="sum-message" id="sum-message">Great dance session!</div>
+  <button id="btn-again">Dance Again →</button>
+</div>
+
+
+<!-- ═══════════════ SCRIPT ══════════════════════════════════ -->
 <script>
-/* ══════════════════════════════════════════════════════════════
-   SQUAT FORM ANALYZER — Core logic
-   ─────────────────────────────────────────────────────────────
-   Sections:
-   1. State
-   2. DOM refs
-   3. Angle Math helpers
-   4. Feedback evaluation
-   5. Rep counting
-   6. UI update helpers
-   7. Sparkline renderer
-   8. MediaPipe result handler
-   9. Start / reset
-   ══════════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   DANCEBURN — Core Engine
+   ─────────────────────────────────────────────────────────
+   Calorie estimation model:
+   We use a MET (Metabolic Equivalent of Task) approach:
+     kcal/min = MET × weight_kg × 3.5 / 200
+   MET is dynamically adjusted each frame based on how much
+   the dancer's body is moving (sum of joint displacements).
+   ═══════════════════════════════════════════════════════════ */
 
-// ── 1. State ─────────────────────────────────────────────────
-const state = {
-  running:    false,
-  kneeAngle:  null,
-  backAngle:  null,
-  confidence: null,
-  feedback:   'idle',   // 'good' | 'warn' | 'bad' | 'idle'
-  repCount:   0,
-  phase:      'up',     // 'up' | 'down' — for rep counting
-  phaseLabel: 'Waiting',
-  history:    [],       // array of knee angles for sparkline (max 80)
-
-  // Thresholds (easily adjustable)
-  thresholds: {
-    kneeDeepEnough: 120,  // °  — above this = not squatting deep enough
-    backTooForward: 40,   // °  — below this = leaning too far forward
-    repDownAt:      100,  // ° knee  — when we say user is "down"
-    repUpAt:        150,  // ° knee  — when we say user is "up"
-    minConfidence:  0.55, // below this, skip evaluation
-  }
+// ── State ───────────────────────────────────────────────────
+const S = {
+  weight: 60, age: 25, sex: 'f',
+  baseMET: 4.5,          // from style selector
+  styleName: 'Casual',
+  running: false,
+  paused: false,
+  // session accumulators
+  totalCal: 0,
+  elapsedSec: 0,
+  moveCount: 0,
+  peakMotion: 0,
+  calHistory: [],        // [{t, cal}] sampled every 5 s for sparkline
+  // live frame data
+  prevLandmarks: null,
+  motionScore: 0,        // 0–1 normalised
+  liveMET: 0,
+  // timers
+  timerInterval: null,
+  calInterval: null,
+  historyInterval: null,
+  goalCal: 200,          // ring target
 };
 
-// ── 2. DOM refs ──────────────────────────────────────────────
-const video         = document.getElementById('video');
-const canvas        = document.getElementById('canvas');
+// ── DOM refs ─────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const setupScreen   = $('setup-screen');
+const trackerScreen = $('tracker-screen');
+const summaryScreen = $('summary-screen');
+const video         = $('video');
+const canvas        = $('overlay-canvas');
 const ctx           = canvas.getContext('2d');
-const flashOverlay  = document.getElementById('flash-overlay');
-const feedbackBadge = document.getElementById('feedback-badge');
-const startOverlay  = document.getElementById('start-overlay');
-const btnStart      = document.getElementById('btn-start');
-const btnReset      = document.getElementById('btn-reset');
-const statusDot     = document.getElementById('status-dot');
-const statusText    = document.getElementById('status-text');
-const sparkCanvas   = document.getElementById('sparkline-canvas');
+const pauseOverlay  = $('pause-overlay');
+const pulseRing     = $('pulse-ring');
+const sparkCanvas   = $('spark-canvas');
 const sparkCtx      = sparkCanvas.getContext('2d');
-const togSkeleton   = document.getElementById('tog-skeleton');
-const togLabels     = document.getElementById('tog-labels');
-const togMirror     = document.getElementById('tog-mirror');
 
-// ── 3. Angle Math ────────────────────────────────────────────
+// ── Setup Screen Logic ───────────────────────────────────────
+document.querySelectorAll('.intensity-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.intensity-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const labels = {4.5:'Casual', 6.5:'Cardio', 8.5:'Intense'};
+    S.baseMET    = parseFloat(btn.dataset.met);
+    S.styleName  = labels[S.baseMET];
+  });
+});
+
+$('btn-go').addEventListener('click', async () => {
+  S.weight     = parseFloat($('inp-weight').value) || 60;
+  S.age        = parseInt($('inp-age').value)       || 25;
+  S.sex        = $('inp-sex').value;
+  const facing = $('inp-cam').value;
+  $('intensity-label-live').textContent = S.styleName;
+  S.goalCal    = Math.round(S.weight * 2.5); // rough per-session goal
+  setupScreen.style.display  = 'none';
+  trackerScreen.style.display= 'flex';
+  await initPose(facing);
+  startSession();
+});
+
+$('btn-pause').addEventListener('click', togglePause);
+$('btn-stop').addEventListener('click',  stopSession);
+$('btn-again').addEventListener('click', () => {
+  summaryScreen.style.display = 'none';
+  setupScreen.style.display   = 'flex';
+});
+
+// ── Calorie Math ─────────────────────────────────────────────
 /**
- * Calculate the angle (degrees) at point B in the triangle A–B–C
- * @param {{x,y}} A
- * @param {{x,y}} B  vertex
- * @param {{x,y}} C
+ * Calories burned per second given current MET.
+ * Formula: kcal/min = MET × weight_kg × 3.5 / 200
+ * Per second: / 60
+ *
+ * We modulate MET dynamically:
+ *  liveMET = baseMET × (0.5 + 0.5 × motionScore × motionScale)
+ * When still:    liveMET ≈ baseMET × 0.5
+ * At full dance: liveMET ≈ baseMET × 1.0–1.5
  */
-function angleBetween(A, B, C) {
-  const AB = { x: A.x - B.x, y: A.y - B.y };
-  const CB = { x: C.x - B.x, y: C.y - B.y };
-  const dot     = AB.x * CB.x + AB.y * CB.y;
-  const magAB   = Math.hypot(AB.x, AB.y);
-  const magCB   = Math.hypot(CB.x, CB.y);
-  if (magAB === 0 || magCB === 0) return 0;
-  const cosAngle = Math.max(-1, Math.min(1, dot / (magAB * magCB)));
-  return Math.round(Math.acos(cosAngle) * (180 / Math.PI));
+function calPerSecond(met) {
+  return (met * S.weight * 3.5) / (200 * 60);
 }
 
-/**
- * Calculate the angle between the hip→shoulder vector and vertical (0,−1).
- * Returns degrees from vertical; 0° = perfectly upright.
- */
-function backAngleFromVertical(shoulder, hip) {
-  const vec = { x: shoulder.x - hip.x, y: shoulder.y - hip.y };
-  const vertical = { x: 0, y: -1 };
-  const mag = Math.hypot(vec.x, vec.y);
-  if (mag === 0) return 0;
-  const norm = { x: vec.x / mag, y: vec.y / mag };
-  const dot  = norm.x * vertical.x + norm.y * vertical.y;
-  return Math.round(Math.acos(Math.max(-1, Math.min(1, dot))) * (180 / Math.PI));
+// Sex-adjusted BMR correction factor (minor)
+function bmrFactor() {
+  // Mifflin-St Jeor approximation normalised to 1.0 at avg values
+  if (S.sex === 'm') return 1.0 + (S.weight - 70) * 0.003;
+  return 1.0 + (S.weight - 60) * 0.003;
 }
 
+// ── Motion Scoring from Landmarks ───────────────────────────
 /**
- * Average visibility of key landmarks (proxy for confidence).
+ * Tracked landmark indices (17 of the 33 MediaPipe pose points
+ * that represent meaningful body movement).
  */
-function avgVisibility(landmarks, indices) {
-  let sum = 0;
-  for (const i of indices) sum += (landmarks[i]?.visibility ?? 0);
-  return sum / indices.length;
+const TRACKED_IDX = [
+  0,               // nose
+  11, 12,          // shoulders
+  13, 14,          // elbows
+  15, 16,          // wrists
+  23, 24,          // hips
+  25, 26,          // knees
+  27, 28,          // ankles
+  29, 30, 31, 32,  // feet
+];
+
+// Weights for different body parts (arms & feet = more expressive in dance)
+const PART_WEIGHT = {
+  0:1, 11:1.2, 12:1.2, 13:1.8, 14:1.8,
+  15:2.2, 16:2.2,
+  23:1, 24:1, 25:1.5, 26:1.5,
+  27:2, 28:2, 29:2, 30:2, 31:2, 32:2,
+};
+
+function computeMotionScore(curr, prev) {
+  if (!prev) return 0;
+  let totalDelta = 0, totalWeight = 0;
+  for (const i of TRACKED_IDX) {
+    const c = curr[i], p = prev[i];
+    if (!c || !p) continue;
+    const vis = Math.min(c.visibility ?? 0, p.visibility ?? 0);
+    if (vis < 0.4) continue;
+    const dx   = c.x - p.x;
+    const dy   = c.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    const w    = (PART_WEIGHT[i] || 1) * vis;
+    totalDelta += dist * w;
+    totalWeight += w;
+  }
+  if (totalWeight === 0) return 0;
+  const raw = totalDelta / totalWeight;
+  // Normalise: typical vigorous dance frame delta ≈ 0.025–0.06 normalised coords
+  return Math.min(1, raw / 0.04);
 }
 
-// ── 4. Feedback Evaluation ───────────────────────────────────
-function evaluatePosture(kneeAngle, backAngle) {
-  const { kneeDeepEnough, backTooForward } = state.thresholds;
-  if (backAngle < backTooForward)      return 'bad';   // too much lean
-  if (kneeAngle > kneeDeepEnough)      return 'warn';  // not deep enough
-  return 'good';
+// Smoothed motion score using exponential moving average
+let smoothedMotion = 0;
+function updateSmoothedMotion(raw) {
+  const alpha = 0.15; // smoothing factor — lower = smoother
+  smoothedMotion = alpha * raw + (1 - alpha) * smoothedMotion;
+  return smoothedMotion;
 }
 
-// ── 5. Rep Counting ──────────────────────────────────────────
-/**
- * State machine: up → down → up counts as 1 rep.
- * Only counts if the squat quality was acceptable (not 'bad').
- */
-function updateRepCount(kneeAngle, feedback) {
-  const { repDownAt, repUpAt } = state.thresholds;
-
-  if (state.phase === 'up' && kneeAngle < repDownAt) {
-    state.phase      = 'down';
-    state.phaseLabel = 'Going Down';
-  } else if (state.phase === 'down' && kneeAngle > repUpAt) {
-    state.phase      = 'up';
-    state.phaseLabel = 'Coming Up';
-    if (feedback !== 'bad') {          // only count good / acceptable reps
-      state.repCount++;
-      bumpRepDisplay();
-    }
+// Count "moves" — spikes above a threshold
+let moveCooldown = 0;
+function checkMoveEvent(score) {
+  if (moveCooldown > 0) { moveCooldown--; return; }
+  if (score > 0.45) {
+    S.moveCount++;
+    moveCooldown = 8; // ~8 frames before next count
+    $('val-moves').classList.add('pop');
+    setTimeout(() => $('val-moves').classList.remove('pop'), 250);
   }
 }
 
-function bumpRepDisplay() {
-  const el = document.getElementById('rep-count');
-  el.classList.add('bump');
-  setTimeout(() => el.classList.remove('bump'), 300);
-}
+// ── MediaPipe Pose Init ──────────────────────────────────────
+let pose = null, camera = null;
 
-// ── 6. UI Update Helpers ─────────────────────────────────────
-const FEEDBACK_TEXT = {
-  good: '✓ Good Squat Form',
-  warn: '↓ Go Lower',
-  bad:  '⚠ Too Much Forward Lean',
-  idle: 'Waiting for pose…'
-};
-
-function updateUI() {
-  const { kneeAngle, backAngle, confidence, feedback, repCount, phaseLabel } = state;
-
-  // Status dot + text
-  statusDot.className  = 'status-dot' + (state.running ? ' live' : '');
-  statusText.textContent = state.running ? 'LIVE' : 'READY';
-
-  // Quick stat cards
-  setStatCard('stat-knee', kneeAngle, feedback === 'warn' ? 'warn' : '');
-  setStatCard('stat-back', backAngle,  feedback === 'bad'  ? 'bad'  : '');
-  setStatCard('stat-conf', confidence !== null ? Math.round(confidence * 100) : null, '');
-  document.getElementById('stat-conf').textContent = confidence !== null
-    ? Math.round(confidence * 100) + '%' : '—%';
-
-  // Gauges
-  updateGauge('g-knee', 'gf-knee', kneeAngle, 0, 180, feedback === 'warn' ? 'var(--warn)' : 'var(--accent)');
-  updateGauge('g-back', 'gf-back', backAngle,  0, 90,  feedback === 'bad'  ? 'var(--bad)'  : 'var(--good)');
-
-  // Flash overlay
-  flashOverlay.classList.toggle('active', feedback === 'bad' || feedback === 'warn');
-
-  // Feedback badge
-  feedbackBadge.textContent  = FEEDBACK_TEXT[feedback] || FEEDBACK_TEXT.idle;
-  feedbackBadge.className    = 'feedback-badge ' + feedback;  // resets all, applies one
-  feedbackBadge.id           = 'feedback-badge';
-
-  // Rep counter
-  document.getElementById('rep-count').textContent = repCount;
-  document.getElementById('phase-label').textContent = phaseLabel;
-  document.getElementById('phase-down').className = 'phase-dot' + (state.phase === 'down' ? ' down' : '');
-  document.getElementById('phase-up').className   = 'phase-dot' + (state.phase === 'up'   ? ' up'   : '');
-
-  // Checklist
-  setCheck('chk-depth', kneeAngle !== null, kneeAngle !== null && kneeAngle <= state.thresholds.kneeDeepEnough);
-  setCheck('chk-back',  backAngle !== null, backAngle !== null && backAngle >= state.thresholds.backTooForward);
-  setCheck('chk-pose',  confidence !== null, confidence !== null && confidence >= state.thresholds.minConfidence);
-}
-
-function setStatCard(id, val, colorClass) {
-  const el = document.getElementById(id);
-  if (id === 'stat-conf') return; // handled separately
-  el.textContent = val !== null ? val + '°' : '—°';
-  el.className = 'stat-value ' + colorClass;
-}
-
-function updateGauge(textId, fillId, val, min, max, color) {
-  const pct = val !== null ? Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100)) : 0;
-  document.getElementById(textId).textContent = val !== null ? val + '°' : '—°';
-  const fill = document.getElementById(fillId);
-  fill.style.width = pct + '%';
-  fill.style.background = color;
-}
-
-function setCheck(id, detected, passing) {
-  const el = document.getElementById(id);
-  el.className = 'check-item' + (!detected ? '' : passing ? ' pass' : ' fail');
-  el.querySelector('.check-icon').textContent = !detected ? '' : passing ? '✓' : '✕';
-}
-
-// ── 7. Sparkline ─────────────────────────────────────────────
-const MAX_HISTORY = 80;
-
-function pushHistory(val) {
-  if (val === null) return;
-  state.history.push(val);
-  if (state.history.length > MAX_HISTORY) state.history.shift();
-}
-
-function drawSparkline() {
-  const w = sparkCanvas.width;
-  const h = sparkCanvas.height;
-  sparkCtx.clearRect(0, 0, w, h);
-  if (state.history.length < 2) return;
-
-  const minV = 60, maxV = 180;
-  const toY = v => h - ((v - minV) / (maxV - minV)) * h;
-  const toX = (i, len) => (i / (len - 1)) * w;
-
-  // Threshold lines
-  sparkCtx.setLineDash([3, 4]);
-  sparkCtx.strokeStyle = 'rgba(255,23,68,0.3)';
-  sparkCtx.lineWidth = 1;
-  sparkCtx.beginPath();
-  const warnY = toY(state.thresholds.kneeDeepEnough);
-  sparkCtx.moveTo(0, warnY); sparkCtx.lineTo(w, warnY);
-  sparkCtx.stroke();
-  sparkCtx.setLineDash([]);
-
-  // Sparkline path
-  sparkCtx.beginPath();
-  sparkCtx.strokeStyle = 'var(--accent)';
-  sparkCtx.lineWidth = 1.5;
-  sparkCtx.lineJoin = 'round';
-  state.history.forEach((v, i) => {
-    const x = toX(i, state.history.length);
-    const y = toY(v);
-    i === 0 ? sparkCtx.moveTo(x, y) : sparkCtx.lineTo(x, y);
+async function initPose(facing) {
+  pose = new Pose({
+    locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`
   });
-  sparkCtx.stroke();
-
-  // Filled area under curve
-  const grd = sparkCtx.createLinearGradient(0, 0, 0, h);
-  grd.addColorStop(0, 'rgba(0,229,255,0.18)');
-  grd.addColorStop(1, 'rgba(0,229,255,0)');
-  sparkCtx.beginPath();
-  state.history.forEach((v, i) => {
-    const x = toX(i, state.history.length);
-    const y = toY(v);
-    i === 0 ? sparkCtx.moveTo(x, y) : sparkCtx.lineTo(x, y);
+  pose.setOptions({
+    modelComplexity: 1,          // balance of speed/accuracy
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.45,
   });
-  sparkCtx.lineTo(toX(state.history.length - 1, state.history.length), h);
-  sparkCtx.lineTo(0, h);
-  sparkCtx.closePath();
-  sparkCtx.fillStyle = grd;
-  sparkCtx.fill();
+  pose.onResults(onPoseResults);
+
+  camera = new Camera(video, {
+    onFrame: async () => {
+      if (!S.paused) await pose.send({ image: video });
+    },
+    width: 640, height: 480,
+    facingMode: facing,
+  });
+  await camera.start();
 }
 
-// ── 8. MediaPipe Result Handler ──────────────────────────────
-/**
- * Called on every frame by MediaPipe Pose.
- * Receives the raw results object.
- */
-function onResults(results) {
-  // Sync canvas size to video display size
+// ── Pose Result Handler ───────────────────────────────────────
+function onPoseResults(results) {
+  // Sync canvas to video display
   canvas.width  = video.videoWidth  || canvas.offsetWidth;
   canvas.height = video.videoHeight || canvas.offsetHeight;
-
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (!results.poseLandmarks) {
-    // No pose found
-    state.kneeAngle  = null;
-    state.backAngle  = null;
-    state.confidence = null;
-    state.feedback   = 'idle';
-    updateUI();
-    drawSparkline();
+    S.motionScore = updateSmoothedMotion(0);
+    updateLiveUI();
     return;
   }
-
   const lm = results.poseLandmarks;
 
-  /* MediaPipe landmark indices:
-     11 = left shoulder, 12 = right shoulder
-     23 = left hip,      24 = right hip
-     25 = left knee,     26 = right knee
-     27 = left ankle,    28 = right ankle
-  */
+  // Compute motion
+  const raw = computeMotionScore(lm, S.prevLandmarks);
+  S.motionScore = updateSmoothedMotion(raw);
+  checkMoveEvent(S.motionScore);
+  if (S.motionScore > S.peakMotion) S.peakMotion = S.motionScore;
+  S.prevLandmarks = lm;
 
-  // Pick the side with better visibility (prefer right side for a standard facing view)
-  const useLeft = (lm[23]?.visibility ?? 0) > (lm[24]?.visibility ?? 0);
-  const shoulderIdx = useLeft ? 11 : 12;
-  const hipIdx      = useLeft ? 23 : 24;
-  const kneeIdx     = useLeft ? 25 : 26;
-  const ankleIdx    = useLeft ? 27 : 28;
+  // Dynamic MET: scales between 0.6×base (still) to 1.6×base (peak motion)
+  S.liveMET = S.baseMET * (0.6 + S.motionScore * 1.0);
 
-  const shoulder = lm[shoulderIdx];
-  const hip      = lm[hipIdx];
-  const knee     = lm[kneeIdx];
-  const ankle    = lm[ankleIdx];
-
-  // Compute average confidence over tracked joints
-  const conf = avgVisibility(lm, [shoulderIdx, hipIdx, kneeIdx, ankleIdx]);
-  state.confidence = conf;
-
-  // Only proceed if we have reasonable visibility
-  if (conf >= state.thresholds.minConfidence) {
-    state.kneeAngle = angleBetween(hip, knee, ankle);
-    state.backAngle = backAngleFromVertical(shoulder, hip);
-    state.feedback  = evaluatePosture(state.kneeAngle, state.backAngle);
-    updateRepCount(state.kneeAngle, state.feedback);
-    pushHistory(state.kneeAngle);
-  } else {
-    state.feedback = 'idle';
-  }
-
-  // ── Draw skeleton ─────────────────────────────────────────
-  if (togSkeleton.checked) {
-    // Use MediaPipe's built-in drawing utilities
-    drawConnectors(ctx, lm, POSE_CONNECTIONS, { color: 'rgba(0,229,255,0.4)', lineWidth: 2 });
-
-    // Draw all landmarks (dim)
-    drawLandmarks(ctx, lm, { color: 'rgba(0,229,255,0.35)', lineWidth: 1, radius: 3 });
-
-    // Highlight the 4 tracked joints
-    const tracked = [shoulder, hip, knee, ankle];
-    const colors  = ['#ff9800', '#00bcd4', '#e040fb', '#00e676'];
-    tracked.forEach((pt, i) => {
-      if (!pt) return;
-      const x = pt.x * canvas.width;
-      const y = pt.y * canvas.height;
-      ctx.beginPath();
-      ctx.arc(x, y, 7, 0, Math.PI * 2);
-      ctx.fillStyle   = colors[i];
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth   = 1.5;
-      ctx.stroke();
-    });
-
-    // Draw connecting line for the knee angle arc
-    if (shoulder && hip && knee && ankle) {
-      ctx.beginPath();
-      ctx.moveTo(shoulder.x * canvas.width, shoulder.y * canvas.height);
-      ctx.lineTo(hip.x     * canvas.width, hip.y     * canvas.height);
-      ctx.lineTo(knee.x    * canvas.width, knee.y    * canvas.height);
-      ctx.lineTo(ankle.x   * canvas.width, ankle.y   * canvas.height);
-      const lineColor = state.feedback === 'good' ? '#00e676'
-                      : state.feedback === 'warn' ? '#ffea00'
-                      : '#ff1744';
-      ctx.strokeStyle = lineColor;
-      ctx.lineWidth   = 3;
-      ctx.stroke();
-    }
-  }
-
-  // ── Draw angle labels on canvas ──────────────────────────
-  if (togLabels.checked && conf >= state.thresholds.minConfidence) {
-    ctx.font      = 'bold 14px Rajdhani, sans-serif';
-    ctx.textAlign = 'center';
-
-    // Knee angle label
-    if (knee) {
-      const kx = knee.x * canvas.width;
-      const ky = knee.y * canvas.height;
-      ctx.fillStyle = '#1a1a2e';
-      ctx.fillRoundRect(kx - 32, ky - 22, 64, 22, 4);
-      ctx.fillStyle = '#e040fb';
-      ctx.fillText(state.kneeAngle + '°', kx, ky - 6);
-    }
-
-    // Back angle label
-    if (hip) {
-      const hx = hip.x * canvas.width;
-      const hy = hip.y * canvas.height;
-      ctx.fillStyle = '#1a1a2e';
-      ctx.fillRoundRect(hx - 32, hy - 22, 64, 22, 4);
-      ctx.fillStyle = '#00bcd4';
-      ctx.fillText(state.backAngle + '°', hx, hy - 6);
-    }
-  }
-
-  // Update UI panels and sparkline
-  updateUI();
-  drawSparkline();
+  // Draw skeleton
+  drawSkeleton(lm, results);
+  updateLiveUI();
 }
 
-// Polyfill fillRoundRect for older browsers
-if (!CanvasRenderingContext2D.prototype.fillRoundRect) {
-  CanvasRenderingContext2D.prototype.fillRoundRect = function(x, y, w, h, r) {
-    this.beginPath();
-    this.moveTo(x + r, y);
-    this.lineTo(x + w - r, y);
-    this.quadraticCurveTo(x + w, y, x + w, y + r);
-    this.lineTo(x + w, y + h - r);
-    this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    this.lineTo(x + r, y + h);
-    this.quadraticCurveTo(x, y + h, x, y + h - r);
-    this.lineTo(x, y + r);
-    this.quadraticCurveTo(x, y, x + r, y);
-    this.closePath();
-    this.fill();
-  };
+// ── Skeleton Drawing ─────────────────────────────────────────
+function drawSkeleton(lm, results) {
+  // Choose colour based on intensity
+  const intensity = S.motionScore;
+  const r = Math.round(255);
+  const g = Math.round(45 + intensity * 165);    // shifts pink → amber
+  const b = Math.round(120 - intensity * 120);
+  const col = `rgba(${r},${g},${b},`;
+
+  // Draw connections (MediaPipe built-in)
+  drawConnectors(ctx, lm, POSE_CONNECTIONS, {
+    color: col + '0.5)',
+    lineWidth: 2,
+  });
+
+  // Draw landmarks — glow on high-motion joints
+  for (const i of TRACKED_IDX) {
+    const pt = lm[i];
+    if (!pt || (pt.visibility ?? 0) < 0.4) continue;
+    const x  = pt.x * canvas.width;
+    const y  = pt.y * canvas.height;
+    const r2 = (PART_WEIGHT[i] || 1) * 3.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r2, 0, Math.PI * 2);
+    ctx.fillStyle   = col + '0.9)';
+    ctx.shadowColor = `rgb(${r},${g},${b})`;
+    ctx.shadowBlur  = intensity * 12;
+    ctx.fill();
+    ctx.shadowBlur  = 0;
+  }
 }
 
-// ── 9. Start / Reset ─────────────────────────────────────────
-let pose   = null;
-let camera = null;
+// ── Session Timer & Calorie Accumulation ─────────────────────
+function startSession() {
+  S.running = true; S.paused = false;
+  S.totalCal = 0; S.elapsedSec = 0;
+  S.moveCount = 0; S.peakMotion = 0;
+  S.calHistory = []; smoothedMotion = 0;
+  moveCooldown = 0;
 
-btnStart.addEventListener('click', async () => {
-  startOverlay.classList.add('hidden');
-  await startPose();
-});
+  // tick every second — accumulate calories
+  S.calInterval = setInterval(() => {
+    if (S.paused || !S.running) return;
+    S.elapsedSec++;
+    const kcalThisSec = calPerSecond(S.liveMET || S.baseMET) * bmrFactor();
+    S.totalCal += kcalThisSec;
+    updateLiveUI();
+  }, 1000);
 
-btnReset.addEventListener('click', () => {
-  state.repCount   = 0;
-  state.history    = [];
-  state.phase      = 'up';
-  state.phaseLabel = 'Waiting';
-  updateUI();
-  drawSparkline();
-});
-
-// Mirror toggle
-togMirror.addEventListener('change', () => {
-  video.style.transform  = togMirror.checked ? 'scaleX(-1)' : 'none';
-  canvas.style.transform = togMirror.checked ? 'scaleX(-1)' : 'none';
-});
-
-async function startPose() {
-  // ── Initialise MediaPipe Pose ─────────────────────────────
-  pose = new Pose({
-    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
-  });
-
-  pose.setOptions({
-    modelComplexity:     1,         // 0=lite, 1=full, 2=heavy
-    smoothLandmarks:     true,
-    enableSegmentation:  false,
-    minDetectionConfidence: 0.55,
-    minTrackingConfidence:  0.5,
-  });
-
-  pose.onResults(onResults);
-
-  // ── Set up Camera ─────────────────────────────────────────
-  camera = new Camera(video, {
-    onFrame: async () => {
-      await pose.send({ image: video });
-    },
-    width: 640,
-    height: 480,
-  });
-
-  await camera.start();
-
-  video.style.opacity = '0';          // hide raw video; canvas draws over it
-  state.running = true;
-  updateUI();
+  // sample calorie history every 5 s for sparkline
+  S.historyInterval = setInterval(() => {
+    if (S.paused || !S.running) return;
+    S.calHistory.push(S.totalCal);
+    if (S.calHistory.length > 60) S.calHistory.shift();
+    drawSparkline();
+  }, 5000);
 }
 
-// Initial idle UI draw
-updateUI();
-drawSparkline();
+function togglePause() {
+  S.paused = !S.paused;
+  pauseOverlay.classList.toggle('show', S.paused);
+  $('btn-pause').textContent = S.paused ? '▶ Resume' : '⏸ Pause';
+}
+
+function stopSession() {
+  S.running = false;
+  clearInterval(S.calInterval);
+  clearInterval(S.historyInterval);
+  if (camera) camera.stop();
+  showSummary();
+}
+
+// ── Live UI Update ────────────────────────────────────────────
+function updateLiveUI() {
+  const cal       = S.totalCal;
+  const motPct    = Math.round(S.motionScore * 100);
+  const metStr    = S.liveMET ? S.liveMET.toFixed(1) : '—';
+  const ratePerMin= (calPerSecond(S.liveMET || S.baseMET) * bmrFactor() * 60).toFixed(2);
+  const timeStr   = formatTime(S.elapsedSec);
+
+  // badge
+  $('badge-cal').textContent = cal.toFixed(1);
+  // adjust glow colour with intensity
+  const glowCol = S.motionScore > 0.5 ? 'var(--amber)' : 'var(--pink)';
+  $('badge-cal').style.color = glowCol;
+  $('badge-cal').style.textShadow = `0 0 18px ${glowCol}`;
+
+  // cards
+  $('val-cal').textContent  = cal.toFixed(1);
+  $('val-time').textContent = timeStr;
+  $('val-met').textContent  = metStr;
+  $('val-rate').textContent = ratePerMin;
+  $('val-moves').textContent= S.moveCount;
+  $('val-peak').textContent = Math.round(S.peakMotion * 100) + '%';
+
+  // motion bar
+  $('motion-fill').style.width = motPct + '%';
+  $('motion-pct').textContent  = motPct + '%';
+
+  // hot card glow
+  $('card-cal').classList.toggle('hot', S.motionScore > 0.35);
+
+  // ring — target S.goalCal
+  const pct        = Math.min(1, cal / S.goalCal);
+  const circumf    = 226; // 2π × 36
+  const offset     = circumf * (1 - pct);
+  $('ring-fg').style.strokeDashoffset = offset;
+  $('ring-text').textContent = Math.round(pct * 100) + '%';
+
+  // pulse ring speed
+  const pulseSpeed = Math.max(0.4, 2 - S.motionScore * 1.6);
+  document.querySelectorAll('.pulse-circle').forEach(el => {
+    el.style.animationDuration = pulseSpeed + 's';
+  });
+  $('pulse-dot').style.background   = glowCol;
+  $('pulse-dot').style.boxShadow    = `0 0 14px ${glowCol}`;
+}
+
+// ── Sparkline ─────────────────────────────────────────────────
+function drawSparkline() {
+  const w = sparkCanvas.offsetWidth || 280;
+  const h = 48;
+  sparkCanvas.width  = w;
+  sparkCanvas.height = h;
+  sparkCtx.clearRect(0, 0, w, h);
+  const data = S.calHistory;
+  if (data.length < 2) return;
+
+  const maxV = Math.max(...data, 1);
+  const toX = i => (i / (data.length - 1)) * w;
+  const toY = v => h - (v / maxV) * (h - 6) - 3;
+
+  // fill
+  const grd = sparkCtx.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0, 'rgba(255,45,120,.35)');
+  grd.addColorStop(1, 'rgba(255,170,0,0)');
+  sparkCtx.beginPath();
+  data.forEach((v, i) => i === 0 ? sparkCtx.moveTo(toX(i), toY(v)) : sparkCtx.lineTo(toX(i), toY(v)));
+  sparkCtx.lineTo(w, h); sparkCtx.lineTo(0, h); sparkCtx.closePath();
+  sparkCtx.fillStyle = grd;
+  sparkCtx.fill();
+
+  // line
+  sparkCtx.beginPath();
+  data.forEach((v, i) => i === 0 ? sparkCtx.moveTo(toX(i), toY(v)) : sparkCtx.lineTo(toX(i), toY(v)));
+  sparkCtx.strokeStyle = 'var(--pink)';
+  sparkCtx.lineWidth   = 2;
+  sparkCtx.lineJoin    = 'round';
+  sparkCtx.stroke();
+}
+
+// ── Summary ───────────────────────────────────────────────────
+function showSummary() {
+  trackerScreen.style.display = 'none';
+  summaryScreen.style.display = 'flex';
+
+  const cal = S.totalCal;
+  $('sum-cal').textContent   = cal.toFixed(1);
+  $('sum-time').textContent  = formatTime(S.elapsedSec);
+  $('sum-moves').textContent = S.moveCount;
+  $('sum-peak').textContent  = Math.round(S.peakMotion * 100) + '%';
+
+  // contextual message
+  const msgs = [
+    [200, "Incredible session! You were on fire. 🔥"],
+    [150, "Amazing energy! Your body will thank you. 💪"],
+    [100, "Great work! Keep building that rhythm. 🎵"],
+    [50,  "Good start! Warm up those dancing shoes. 👟"],
+    [0,   "Every move counts. Dance more next time! 💃"],
+  ];
+  $('sum-message').textContent = (msgs.find(([t]) => cal >= t) || msgs[4])[1];
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
 </script>
 </body>
 </html>
